@@ -6,7 +6,7 @@ ingress_ip: "192.168.100.221"
 vm_network_cidr: "192.168.100.0/24"
 
 # Pinned tool versions — upgrade deliberately, in one place
-kubectl_apt_channel: "v1.37.3"
+kubectl_apt_channel: "v1.37"
 helm_version: "v4.3.3"
 kubeseal_version: "0.41.2"   # must match the sealed-secrets chart's appVersion
 awscli_version: "2.43.5"

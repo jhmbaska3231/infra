@@ -8,19 +8,19 @@ nodes = {
   k8s-worker-1 = {
     vcpus   = 2
     ram_mb  = 12288
-    disk_gb = 60
+    disk_gb = 80
     ip      = "192.168.100.11"
   }
   k8s-worker-2 = {
     vcpus   = 2
     ram_mb  = 12288
-    disk_gb = 60
+    disk_gb = 80
     ip      = "192.168.100.12"
   }
   k8s-worker-3 = {
     vcpus   = 2
     ram_mb  = 12288
-    disk_gb = 60
+    disk_gb = 80
     ip      = "192.168.100.13"
   }
 }
