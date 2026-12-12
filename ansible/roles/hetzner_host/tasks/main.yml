@@ -1,0 +1,215 @@
+---
+# ---------- Preflight ----------
+- name: Ensure pinned versions are set
+  ansible.builtin.assert:
+    that:
+      - kubectl_apt_channel | length > 0
+      - helm_version | length > 0
+      - kubeseal_version | length > 0
+      - awscli_version | length > 0
+    fail_msg: "Set all pinned versions in group_vars/hetzner_host.yml"
+
+# ---------- Base packages and virtualization ----------
+- name: Install base and virtualization packages
+  ansible.builtin.apt:
+    name:
+      - qemu-kvm
+      - libvirt-daemon-system
+      - libvirt-clients
+      - genisoimage
+      - ca-certificates
+      - curl
+      - gnupg
+      - unzip
+      - git
+      - jq
+      - iptables-persistent
+      - chrony
+      - unattended-upgrades
+    state: present
+    update_cache: true
+
+- name: Enable libvirtd
+  ansible.builtin.systemd:
+    name: libvirtd
+    enabled: true
+    state: started
+
+- name: Add admin user to libvirt group
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    groups: libvirt
+    append: true
+
+- name: Enable time synchronization
+  ansible.builtin.systemd:
+    name: chrony
+    enabled: true
+    state: started
+
+# ---------- libvirt default storage pool (Terraform's storage_pool) ----------
+- name: Check whether the default storage pool exists
+  ansible.builtin.command: virsh pool-info default
+  register: hetzner_host_default_pool
+  changed_when: false
+  failed_when: false
+
+- name: Define the default storage pool
+  ansible.builtin.command: virsh pool-define-as default dir --target /var/lib/libvirt/images
+  when: hetzner_host_default_pool.rc != 0
+  changed_when: true
+
+- name: Build, autostart and start the default storage pool
+  ansible.builtin.command: "{{ item }}"
+  loop:
+    - virsh pool-build default
+    - virsh pool-autostart default
+    - virsh pool-start default
+  when: hetzner_host_default_pool.rc != 0
+  changed_when: true
+
+# ---------- SSH hardening ----------
+# Named 00- so it is read before any 50-cloud-init.conf: sshd keeps the
+# FIRST value it reads for most settings.
+- name: Apply SSH hardening drop-in
+  ansible.builtin.template:
+    src: sshd_hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-hardening.conf
+    mode: "0644"
+    validate: "sshd -t -f %s"
+  notify: Restart ssh
+
+# ---------- apt keyrings directory ----------
+- name: Ensure apt keyrings directory exists
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+# ---------- Terraform (HashiCorp apt repo) ----------
+- name: Add HashiCorp apt key
+  ansible.builtin.get_url:
+    url: https://apt.releases.hashicorp.com/gpg
+    dest: /etc/apt/keyrings/hashicorp.asc
+    mode: "0644"
+
+- name: Add HashiCorp apt repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/hashicorp.asc] https://apt.releases.hashicorp.com {{ ansible_distribution_release }} main"
+    filename: hashicorp
+    state: present
+
+- name: Install Terraform
+  ansible.builtin.apt:
+    name: terraform
+    state: present
+    update_cache: true
+
+# ---------- kubectl (pinned apt channel) ----------
+- name: Add Kubernetes apt key
+  ansible.builtin.get_url:
+    url: "https://pkgs.k8s.io/core:/stable:/{{ kubectl_apt_channel }}/deb/Release.key"
+    dest: /etc/apt/keyrings/kubernetes-release.key
+    mode: "0644"
+
+- name: Dearmor Kubernetes apt key
+  ansible.builtin.command:
+    cmd: gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg /etc/apt/keyrings/kubernetes-release.key
+    creates: /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+
+- name: Add Kubernetes apt repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/{{ kubectl_apt_channel }}/deb/ /"
+    filename: kubernetes
+    state: present
+
+- name: Install kubectl
+  ansible.builtin.apt:
+    name: kubectl
+    state: present
+    update_cache: true
+
+# ---------- Helm (pinned binary) ----------
+- name: Check installed Helm version
+  ansible.builtin.command: /usr/local/bin/helm version --template '{{ "{{.Version}}" }}'
+  register: hetzner_host_helm_installed
+  changed_when: false
+  failed_when: false
+
+- name: Download Helm
+  ansible.builtin.unarchive:
+    src: "https://get.helm.sh/helm-{{ helm_version }}-linux-amd64.tar.gz"
+    dest: /tmp
+    remote_src: true
+  when: hetzner_host_helm_installed.stdout | default('') != helm_version
+
+- name: Move Helm binary into place
+  ansible.builtin.copy:
+    src: /tmp/linux-amd64/helm
+    dest: /usr/local/bin/helm
+    mode: "0755"
+    remote_src: true
+  when: hetzner_host_helm_installed.stdout | default('') != helm_version
+
+# ---------- kubeseal (pinned binary, must match the controller version) ----------
+- name: Check installed kubeseal version
+  ansible.builtin.command: /usr/local/bin/kubeseal --version
+  register: hetzner_host_kubeseal_installed
+  changed_when: false
+  failed_when: false
+
+- name: Download kubeseal
+  ansible.builtin.unarchive:
+    src: "https://github.com/bitnami-labs/sealed-secrets/releases/download/v{{ kubeseal_version }}/kubeseal-{{ kubeseal_version }}-linux-amd64.tar.gz"
+    dest: /tmp
+    remote_src: true
+  when: kubeseal_version not in (hetzner_host_kubeseal_installed.stdout | default(''))
+
+- name: Move kubeseal binary into place
+  ansible.builtin.copy:
+    src: /tmp/kubeseal
+    dest: /usr/local/bin/kubeseal
+    mode: "0755"
+    remote_src: true
+  when: kubeseal_version not in (hetzner_host_kubeseal_installed.stdout | default(''))
+
+# ---------- AWS CLI v2 (pinned; not available via apt on Ubuntu 24.04) ----------
+- name: Check installed AWS CLI version
+  ansible.builtin.command: /usr/local/bin/aws --version
+  register: hetzner_host_awscli_installed
+  changed_when: false
+  failed_when: false
+
+- name: Download AWS CLI v2
+  ansible.builtin.unarchive:
+    src: "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-{{ awscli_version }}.zip"
+    dest: /tmp
+    remote_src: true
+  when: ("aws-cli/" ~ awscli_version) not in (hetzner_host_awscli_installed.stdout | default(''))
+
+- name: Install or update AWS CLI v2
+  ansible.builtin.command: /tmp/aws/install --update
+  when: ("aws-cli/" ~ awscli_version) not in (hetzner_host_awscli_installed.stdout | default(''))
+  changed_when: true
+
+# ---------- Port forwarding (static, deterministic) ----------
+# Hetzner dedicated servers carry the public IPv4 directly on the main
+# interface, so Ansible's own facts provide it: no external lookup.
+- name: Set public IP fact
+  ansible.builtin.set_fact:
+    hetzner_host_public_ip: "{{ ansible_default_ipv4.address }}"
+
+- name: Ensure the detected IP is public, not private
+  ansible.builtin.assert:
+    that:
+      - hetzner_host_public_ip is not match('^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)')
+    fail_msg: "Detected {{ hetzner_host_public_ip }}, which is private. Set hetzner_host_public_ip manually."
+
+- name: Install iptables NAT and forward rules
+  ansible.builtin.template:
+    src: rules.v4.j2
+    dest: /etc/iptables/rules.v4
+    mode: "0644"
+  notify:
+    - Reload iptables
+    - Restart libvirtd

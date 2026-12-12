@@ -1,0 +1,14 @@
+# Deterministic MetalLB IP for ingress-nginx — must match the
+# loadBalancerIP set in the layer 4 ingress-nginx values file.
+ingress_ip: "192.168.100.221"
+
+# VM subnet, must match Terraform's network_cidr
+vm_network_cidr: "192.168.100.0/24"
+
+# Pinned tool versions — upgrade deliberately, in one place
+kubectl_apt_channel: "v1.37.3"
+helm_version: "v4.3.3"
+kubeseal_version: "0.41.2"   # must match the sealed-secrets chart's appVersion
+awscli_version: "2.43.5"
+
+admin_user: "k8sadmin"

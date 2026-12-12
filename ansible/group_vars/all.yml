@@ -1,0 +1,9 @@
+# RKE2 release to install on every node. Pin it; upgrade deliberately.
+rke2_version: "v1.37.3+rke2r1"
+
+# Derived from inventory, so it survives IP changes automatically
+rke2_server_ip: "{{ hostvars[groups['rke2_servers'][0]].ansible_host }}"
+rke2_server_url: "https://{{ rke2_server_ip }}:9345"
+
+# Where the kubeconfig lands on the Hetzner host
+kubeconfig_local_path: "{{ lookup('env', 'HOME') }}/.kube/config"

@@ -1,0 +1,3 @@
+# Managed by Ansible — do not edit on the node
+server: "{{ rke2_server_url }}"
+token: "{{ hostvars[groups['rke2_servers'][0]].rke2_server_node_token }}"

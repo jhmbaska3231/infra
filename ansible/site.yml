@@ -1,0 +1,60 @@
+---
+- name: Install RKE2 server (control plane)
+  hosts: rke2_servers
+  become: true
+  roles:
+    - rke2_server
+
+- name: Install RKE2 agents (workers)
+  hosts: rke2_agents
+  become: true
+  roles:
+    - rke2_agent
+
+- name: Fetch kubeconfig to control node
+  hosts: rke2_servers
+  become: true
+  tasks:
+    - name: Read kubeconfig from server
+      ansible.builtin.slurp:
+        src: /etc/rancher/rke2/rke2.yaml
+      register: rke2_kubeconfig
+
+    - name: Ensure ~/.kube exists on control node
+      ansible.builtin.file:
+        path: "{{ kubeconfig_local_path | dirname }}"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      become: false
+
+    - name: Write kubeconfig locally, pointed at the master IP
+      ansible.builtin.copy:
+        content: "{{ rke2_kubeconfig.content | b64decode | replace('127.0.0.1', rke2_server_ip) }}"
+        dest: "{{ kubeconfig_local_path }}"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
+- name: Label worker nodes
+  hosts: rke2_servers
+  become: true
+  tasks:
+    - name: Wait for all nodes to register and become Ready
+      ansible.builtin.command: >
+        /var/lib/rancher/rke2/bin/kubectl
+        --kubeconfig /etc/rancher/rke2/rke2.yaml
+        wait --for=condition=Ready node --all --timeout=60s
+      register: nodes_ready
+      retries: 10
+      delay: 30
+      until: nodes_ready.rc == 0
+      changed_when: false
+
+    - name: Apply worker role label
+      ansible.builtin.command: >
+        /var/lib/rancher/rke2/bin/kubectl
+        --kubeconfig /etc/rancher/rke2/rke2.yaml
+        label node {{ item }} node-role.kubernetes.io/worker=worker --overwrite
+      loop: "{{ groups['rke2_agents'] }}"
+      changed_when: false
