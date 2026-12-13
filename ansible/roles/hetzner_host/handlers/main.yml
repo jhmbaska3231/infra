@@ -4,15 +4,10 @@
     name: ssh
     state: restarted
 
-# Restoring rules.v4 flushes the nat/filter tables, including libvirt's NAT
-# rules. The next handler restores them.
 - name: Reload iptables
   ansible.builtin.command: netfilter-persistent reload
   changed_when: true
 
-# Restarting libvirtd re-creates firewall rules for active networks.
-# Running VMs are NOT stopped by this.
-- name: Restart libvirtd
-  ansible.builtin.systemd:
-    name: libvirtd
-    state: restarted
+- name: Apply sysctl
+  ansible.builtin.command: sysctl --system
+  changed_when: true

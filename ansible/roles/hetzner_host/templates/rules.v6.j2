@@ -1,0 +1,18 @@
+# Managed by Ansible - do not edit
+# Hetzner gives the host a public IPv6 address. Without this file, IPv6 would
+# bypass every IPv4 rule. The VMs have no IPv6, so nothing is forwarded.
+
+*filter
+:INPUT DROP [0:0]
+:FORWARD DROP [0:0]
+:OUTPUT ACCEPT [0:0]
+-A INPUT -i lo -j ACCEPT
+# ICMPv6 must come before the INVALID drop: IPv6 cannot work without it
+# (neighbour discovery replaces ARP, and path-MTU discovery depends on it)
+-A INPUT -p ipv6-icmp -j ACCEPT
+-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+-A INPUT -m conntrack --ctstate INVALID -j DROP
+{% for cidr in ssh_allowed_cidrs_v6 %}
+-A INPUT -p tcp --dport 22 -s {{ cidr }} -m conntrack --ctstate NEW -j ACCEPT
+{% endfor %}
+COMMIT

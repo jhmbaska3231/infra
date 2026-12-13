@@ -1,15 +1,47 @@
-# Managed by Ansible — do not edit
+# Managed by Ansible - do not edit
+# Loaded at boot by netfilter-persistent and by the "Reload iptables" handler.
+# The libvirt network runs in "open" mode, so libvirt adds NO rules of its own:
+# this file is the single source of truth for NAT and filtering on the host.
+
 *nat
 :PREROUTING ACCEPT [0:0]
 :INPUT ACCEPT [0:0]
 :OUTPUT ACCEPT [0:0]
 :POSTROUTING ACCEPT [0:0]
--A PREROUTING -d {{ hetzner_host_public_ip }}/32 -p tcp --dport 80 -j DNAT --to-destination {{ ingress_ip }}:80
--A PREROUTING -d {{ hetzner_host_public_ip }}/32 -p tcp --dport 443 -j DNAT --to-destination {{ ingress_ip }}:443
--A POSTROUTING -s {{ vm_network_cidr }} -j MASQUERADE
+# Public 80/443 -> ingress-nginx's MetalLB IP inside the VM network (port is kept)
+-A PREROUTING -d {{ hetzner_host_public_ip }}/32 -p tcp -m multiport --dports 80,443 -j DNAT --to-destination {{ ingress_ip }}
+# Hairpin NAT: a VM or pod calling the PUBLIC IP (e.g. cert-manager's self-check)
+# must get its reply back through the host, so rewrite its source to the host
+-A POSTROUTING -o {{ vm_bridge }} -s {{ vm_network_cidr }} -d {{ ingress_ip }}/32 -p tcp -m multiport --dports 80,443 -j MASQUERADE
+# VMs reach the internet using the host's public IP
+-A POSTROUTING -o {{ hetzner_host_public_iface }} -s {{ vm_network_cidr }} ! -d {{ vm_network_cidr }} -j MASQUERADE
 COMMIT
+
 *filter
-:FORWARD ACCEPT [0:0]
--A FORWARD -d {{ ingress_ip }} -j ACCEPT
--A FORWARD -s {{ ingress_ip }} -j ACCEPT
+:INPUT DROP [0:0]
+:FORWARD DROP [0:0]
+:OUTPUT ACCEPT [0:0]
+
+# ---------- INPUT: traffic addressed to the host itself ----------
+-A INPUT -i lo -j ACCEPT
+-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+-A INPUT -m conntrack --ctstate INVALID -j DROP
+-A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/second --limit-burst 10 -j ACCEPT
+{% for cidr in ssh_allowed_cidrs %}
+-A INPUT -p tcp --dport 22 -s {{ cidr }} -m conntrack --ctstate NEW -j ACCEPT
+{% endfor %}
+# DHCP and DNS from the VMs to libvirt's dnsmasq (bridge side only, never public)
+-A INPUT -i {{ vm_bridge }} -p udp --dport 67 -j ACCEPT
+-A INPUT -i {{ vm_bridge }} -p udp --dport 53 -j ACCEPT
+-A INPUT -i {{ vm_bridge }} -p tcp --dport 53 -j ACCEPT
+
+# ---------- FORWARD: traffic routed through the host ----------
+-A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+-A FORWARD -m conntrack --ctstate INVALID -j DROP
+# Internet -> ingress, only for packets on own DNAT rule rewrote
+-A FORWARD -i {{ hetzner_host_public_iface }} -o {{ vm_bridge }} -d {{ ingress_ip }}/32 -p tcp -m multiport --dports 80,443 -m conntrack --ctstate DNAT -j ACCEPT
+# Hairpin traffic (VM -> public IP -> back into the VM network)
+-A FORWARD -i {{ vm_bridge }} -o {{ vm_bridge }} -j ACCEPT
+# VMs -> internet, only from the real VM subnet (blocks spoofed sources)
+-A FORWARD -i {{ vm_bridge }} -o {{ hetzner_host_public_iface }} -s {{ vm_network_cidr }} -j ACCEPT
 COMMIT

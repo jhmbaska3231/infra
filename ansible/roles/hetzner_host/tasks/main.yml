@@ -192,24 +192,45 @@
   when: ("aws-cli/" ~ awscli_version) not in (hetzner_host_awscli_installed.stdout | default(''))
   changed_when: true
 
-# ---------- Port forwarding (static, deterministic) ----------
+# ---------- Firewall and port forwarding (static, deterministic) ----------
 # Hetzner dedicated servers carry the public IPv4 directly on the main
 # interface, so Ansible's own facts provide it: no external lookup.
-- name: Set public IP fact
+- name: Set public IP and interface facts
   ansible.builtin.set_fact:
     hetzner_host_public_ip: "{{ ansible_default_ipv4.address }}"
+    hetzner_host_public_iface: "{{ ansible_default_ipv4.interface }}"
 
-- name: Ensure the detected IP is public, not private
+- name: Ensure the detected IP is public and SSH stays reachable
   ansible.builtin.assert:
     that:
       - hetzner_host_public_ip is not match('^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)')
-    fail_msg: "Detected {{ hetzner_host_public_ip }}, which is private. Set hetzner_host_public_ip manually."
+      - ssh_allowed_cidrs | length > 0
+    fail_msg: >-
+      Either the detected IP {{ hetzner_host_public_ip }} is private, or
+      ssh_allowed_cidrs is empty (which would lock you out).
 
-- name: Install iptables NAT and forward rules
+# With "open" mode libvirt may not switch forwarding on, so the host does it
+- name: Enable IPv4 forwarding
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-ip-forward.conf
+    content: "net.ipv4.ip_forward = 1\n"
+    mode: "0644"
+  notify: Apply sysctl
+
+# validate: a syntax error is caught BEFORE the file is written, so a typo
+# can never be loaded and leave the host half-firewalled
+- name: Install IPv4 firewall and NAT rules
   ansible.builtin.template:
     src: rules.v4.j2
     dest: /etc/iptables/rules.v4
-    mode: "0644"
-  notify:
-    - Reload iptables
-    - Restart libvirtd
+    mode: "0640"
+    validate: "iptables-restore --test %s"
+  notify: Reload iptables
+
+- name: Install IPv6 firewall rules
+  ansible.builtin.template:
+    src: rules.v6.j2
+    dest: /etc/iptables/rules.v6
+    mode: "0640"
+    validate: "ip6tables-restore --test %s"
+  notify: Reload iptables
