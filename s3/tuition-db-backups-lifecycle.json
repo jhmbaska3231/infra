@@ -1,0 +1,11 @@
+{
+  "Rules": [
+    {
+      "ID": "expire-old-dumps",
+      "Status": "Enabled",
+      "Prefix": "postgres-backups/",
+      "Expiration": { "Days": 10 },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+    }
+  ]
+}
