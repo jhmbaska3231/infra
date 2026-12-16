@@ -1,10 +1,11 @@
 terraform {
-  required_version = ">= 1.5.0"
+  required_version = ">= 1.10"
 
   backend "s3" {
-    bucket = "eduspark-terraform-state"
-    key    = "infra/terraform.tfstate"
-    region = "hel1"
+    bucket       = "eduspark-terraform-state"
+    key          = "infra/terraform.tfstate"
+    region       = "hel1"
+    use_lockfile = true
 
     endpoints = {
       s3 = "https://hel1.your-objectstorage.com"

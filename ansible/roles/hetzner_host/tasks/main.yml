@@ -160,7 +160,7 @@
 
 - name: Download kubeseal
   ansible.builtin.unarchive:
-    src: "https://github.com/bitnami-labs/sealed-secrets/releases/download/v{{ kubeseal_version }}/kubeseal-{{ kubeseal_version }}-linux-amd64.tar.gz"
+    src: "https://github.com/bitnami/sealed-secrets/releases/download/v{{ kubeseal_version }}/kubeseal-{{ kubeseal_version }}-linux-amd64.tar.gz"
     dest: /tmp
     remote_src: true
   when: kubeseal_version not in (hetzner_host_kubeseal_installed.stdout | default(''))
