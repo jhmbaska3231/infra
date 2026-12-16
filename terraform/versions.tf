@@ -2,13 +2,13 @@ terraform {
   required_version = ">= 1.10"
 
   backend "s3" {
-    bucket       = "eduspark-terraform-state"
+    bucket       = "tuition-terraform-state"
     key          = "infra/terraform.tfstate"
-    region       = "hel1"
+    region       = "nbg1"
     use_lockfile = true
 
     endpoints = {
-      s3 = "https://hel1.your-objectstorage.com"
+      s3 = "https://nbg1.your-objectstorage.com"
     }
 
     # these are aws specific checks, not needed for hetzner s3
