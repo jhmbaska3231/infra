@@ -1,11 +1,15 @@
 terraform {
   required_version = ">= 1.10"
 
+  # State locking: Hetzner ignores conditional writes on versioned buckets
+  # (tested), so the S3 lock file cannot work here. Versioning is kept for
+  # state rollback; concurrent runs are blocked by a flock wrapper on the
+  # server instead (ansible/roles/hetzner_host/files/terraform-wrapper.sh).
   backend "s3" {
     bucket       = "tuition-terraform-state"
     key          = "infra/terraform.tfstate"
     region       = "nbg1"
-    use_lockfile = true
+    use_lockfile = false # see the comment above the backend block
 
     endpoints = {
       s3 = "https://nbg1.your-objectstorage.com"

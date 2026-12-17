@@ -129,6 +129,17 @@
     state: present
     update_cache: true
 
+# Hetzner can't lock the versioned state bucket, so this wrapper is the state
+# lock: one Terraform command at a time on this host. It lives in
+# /usr/local/bin, which comes before /usr/bin (the real binary) in PATH.
+- name: Install Terraform wrapper that allows one run at a time
+  ansible.builtin.copy:
+    src: terraform-wrapper.sh
+    dest: /usr/local/bin/terraform
+    owner: root
+    group: root
+    mode: "0755"
+
 # ---------- kubectl (pinned apt channel) ----------
 - name: Add Kubernetes apt key
   ansible.builtin.get_url:
