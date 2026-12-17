@@ -69,6 +69,29 @@
   when: hetzner_host_default_pool.rc != 0
   changed_when: true
 
+# ---------- Remove libvirt's unused "default" network ----------
+# Ubuntu's libvirt package creates and autostarts a NAT network called
+# "default" (virbr0, 192.168.122.0/24). Not needed here, and in NAT mode
+# libvirt writes its own firewall rules for it, which is exactly what the
+# "open" network mode avoids. Removing it keeps rules.v4 the only firewall.
+- name: Check whether libvirt's default network exists
+  ansible.builtin.command: virsh net-info default
+  register: hetzner_host_default_net
+  changed_when: false
+  failed_when: false
+
+- name: Stop libvirt's default network
+  ansible.builtin.command: virsh net-destroy default
+  when:
+    - hetzner_host_default_net.rc == 0
+    - hetzner_host_default_net.stdout is search('Active:\\s+yes')
+  changed_when: true
+
+- name: Remove libvirt's default network definition
+  ansible.builtin.command: virsh net-undefine default
+  when: hetzner_host_default_net.rc == 0
+  changed_when: true
+
 # ---------- SSH hardening ----------
 # Named 00- so it is read before any 50-cloud-init.conf: sshd keeps the
 # FIRST value it reads for most settings.
@@ -96,7 +119,7 @@
 
 - name: Add HashiCorp apt repository
   ansible.builtin.apt_repository:
-    repo: "deb [signed-by=/etc/apt/keyrings/hashicorp.asc] https://apt.releases.hashicorp.com {{ ansible_distribution_release }} main"
+    repo: "deb [signed-by=/etc/apt/keyrings/hashicorp.asc] https://apt.releases.hashicorp.com {{ ansible_facts['distribution_release'] }} main"
     filename: hashicorp
     state: present
 
@@ -198,8 +221,8 @@
 # interface, so Ansible's own facts provide it: no external lookup.
 - name: Set public IP and interface facts
   ansible.builtin.set_fact:
-    hetzner_host_public_ip: "{{ ansible_default_ipv4.address }}"
-    hetzner_host_public_iface: "{{ ansible_default_ipv4.interface }}"
+    hetzner_host_public_ip: "{{ ansible_facts['default_ipv4']['address'] }}"
+    hetzner_host_public_iface: "{{ ansible_facts['default_ipv4']['interface'] }}"
 
 - name: Ensure the detected IP is public and SSH stays reachable
   ansible.builtin.assert:
