@@ -13,7 +13,8 @@
 - name: Install base and virtualization packages
   ansible.builtin.apt:
     name:
-      - qemu-kvm
+      - qemu-system-x86
+      - qemu-utils
       - libvirt-daemon-system
       - libvirt-clients
       - genisoimage
