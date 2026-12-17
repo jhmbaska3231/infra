@@ -92,6 +92,35 @@
   when: hetzner_host_default_net.rc == 0
   changed_when: true
 
+# ---------- AppArmor: let VMs open the disks Terraform attaches ----------
+# The Terraform provider attaches disks by storage-pool volume, and libvirt's
+# per-VM AppArmor profile generator cannot turn those into file paths, so it
+# adds none of them and QEMU gets "Permission denied". These rules list the
+# disks by name instead: base image read-only, each VM disk read-write, and
+# cloud-init ISOs read-only. "k" allows the file locks QEMU takes on images.
+# Trade-off: any VM's QEMU may open any k8s-* disk, so the VMs are not isolated
+# from each other's disks (they are one cluster anyway); QEMU stays confined
+# from everything else on the host. Do NOT use security_driver = "none".
+- name: Ensure AppArmor local abstractions directory exists
+  ansible.builtin.file:
+    path: /etc/apparmor.d/local/abstractions
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Allow VMs to open their Terraform-managed disks (AppArmor)
+  ansible.builtin.copy:
+    dest: /etc/apparmor.d/local/abstractions/libvirt-qemu
+    content: |
+      # Managed by Ansible (hetzner_host role) - do not edit by hand.
+      {{ vm_image_dir }}/{{ vm_base_image_name }} rk,
+      {{ vm_image_dir }}/{{ vm_name_prefix }}*.qcow2 rwk,
+      {{ vm_image_dir }}/{{ vm_name_prefix }}*-cloudinit.iso rk,
+    owner: root
+    group: root
+    mode: "0644"
+
 # ---------- SSH hardening ----------
 # Named 00- so it is read before any 50-cloud-init.conf: sshd keeps the
 # FIRST value it reads for most settings.
