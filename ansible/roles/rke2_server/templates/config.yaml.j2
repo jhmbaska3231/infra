@@ -4,5 +4,7 @@ tls-san:
   - "{{ ansible_host }}"
   - "{{ inventory_hostname }}"
 secrets-encryption: true
-disable:
-  - rke2-ingress-nginx
+# RKE2 v1.36+ bundles Traefik, and v1.37 removed ingress-nginx. The cluster's
+# ingress controller is installed by k8s-platform/bootstrap.sh instead (pinned
+# chart, values in Git), so turn the bundled one off.
+ingress-controller: none
