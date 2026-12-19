@@ -57,6 +57,7 @@
   register: hetzner_host_default_pool
   changed_when: false
   failed_when: false
+  check_mode: false   # read-only, so it also runs during --check
 
 - name: Define the default storage pool
   ansible.builtin.command: virsh pool-define-as default dir --target /var/lib/libvirt/images
@@ -82,6 +83,7 @@
   register: hetzner_host_default_net
   changed_when: false
   failed_when: false
+  check_mode: false   # read-only, so it also runs during --check
 
 - name: Stop libvirt's default network
   ansible.builtin.command: virsh net-destroy default
@@ -219,6 +221,7 @@
   register: hetzner_host_helm_installed
   changed_when: false
   failed_when: false
+  check_mode: false   # read-only, so it also runs during --check
 
 - name: Install Helm when the pinned version is missing
   when: hetzner_host_helm_installed.stdout | default('') != helm_version
@@ -249,6 +252,7 @@
   register: hetzner_host_kubeseal_installed
   changed_when: false
   failed_when: false
+  check_mode: false   # read-only, so it also runs during --check
 
 - name: Install kubeseal when the pinned version is missing
   when: kubeseal_version not in (hetzner_host_kubeseal_installed.stdout | default(''))
