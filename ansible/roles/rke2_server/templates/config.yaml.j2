@@ -8,3 +8,13 @@ secrets-encryption: true
 # ingress controller is installed by k8s-platform/bootstrap.sh instead (pinned
 # chart, values in Git), so turn the bundled one off.
 ingress-controller: none
+# Let Prometheus scrape the control plane. RKE2 binds these metrics to
+# 127.0.0.1 by default. They stay on the private VM network: the host
+# firewall only forwards 80/443 into the cluster. 0.0.0.0 (not the node IP)
+# keeps 127.0.0.1 working too, which the components' own health checks use.
+# kube-proxy is left on localhost (unauthenticated endpoint, CIS guidance).
+etcd-expose-metrics: true
+kube-controller-manager-arg:
+  - "bind-address=0.0.0.0"
+kube-scheduler-arg:
+  - "bind-address=0.0.0.0"
