@@ -8,7 +8,7 @@
 :INPUT ACCEPT [0:0]
 :OUTPUT ACCEPT [0:0]
 :POSTROUTING ACCEPT [0:0]
-# Public 80/443 -> ingress-nginx's MetalLB IP inside the VM network (port is kept)
+# Public 80/443 -> Traefik's MetalLB IP inside the VM network (port is kept)
 -A PREROUTING -d {{ hetzner_host_public_ip }}/32 -p tcp -m multiport --dports 80,443 -j DNAT --to-destination {{ ingress_ip }}
 # Hairpin NAT: a VM or pod calling the PUBLIC IP (e.g. cert-manager's self-check)
 # must get its reply back through the host, so rewrite its source to the host

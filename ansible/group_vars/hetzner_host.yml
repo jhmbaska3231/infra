@@ -9,8 +9,8 @@ ssh_allowed_cidrs:
 # IPv6 SSH is closed by default;
 ssh_allowed_cidrs_v6: []
 
-# Deterministic MetalLB IP for ingress-nginx — must match the
-# loadBalancerIP set in the layer 4 ingress-nginx values file.
+# Deterministic MetalLB IP for the Traefik ingress controller — must match
+# metallb.io/loadBalancerIPs in k8s-platform infrastructure/02-traefik/helm-values.yaml.
 ingress_ip: "192.168.100.221"
 
 # Where libvirt keeps VM disks, and the names Terraform gives them
@@ -23,10 +23,20 @@ vm_name_prefix: "k8s-"
 # VM subnet, must match Terraform's network_cidr
 vm_network_cidr: "192.168.100.0/24"
 
-# Pinned tool versions — upgrade deliberately, in one place
+# Pinned tool versions — upgrade deliberately, in one place.
+# apt packages are installed at exactly this version and held (apt-mark hold).
+terraform_version: "1.17.3"   # also satisfies required_version in terraform/versions.tf
+kubectl_version: "1.37.4"     # keep within kubectl_apt_channel's minor version
 kubectl_apt_channel: "v1.37"
+
+# Downloaded binaries: bump the version and its SHA-256 in the same commit.
+# Get each hash from the project's own release checksum file:
+#   curl -fsSL https://get.helm.sh/helm-<version>-linux-amd64.tar.gz.sha256sum
+#   curl -fsSL https://github.com/bitnami/sealed-secrets/releases/download/v<version>/sealed-secrets_<version>_checksums.txt \
+#     | grep kubeseal-<version>-linux-amd64.tar.gz
 helm_version: "v4.3.3"
+helm_sha256: "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656"
 kubeseal_version: "0.41.2"   # must match the sealed-secrets chart's appVersion
-awscli_version: "2.43.5"
+kubeseal_sha256: "666b5db6788ad1dedb56e2d97064e1cc3779aa77bbd6f4b56b62beeb1941ed79"
 
 admin_user: "k8sadmin"

@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.10"
+  required_version = "~> 1.17" # 1.17 or newer within 1.x; the server pins the exact version (Ansible)
 
   # State locking: Hetzner ignores conditional writes on versioned buckets
   # (tested), so the S3 lock file cannot work here. Versioning is kept for

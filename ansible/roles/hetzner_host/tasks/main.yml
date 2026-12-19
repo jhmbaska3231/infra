@@ -3,11 +3,14 @@
 - name: Ensure pinned versions are set
   ansible.builtin.assert:
     that:
+      - terraform_version | length > 0
+      - kubectl_version | length > 0
       - kubectl_apt_channel | length > 0
       - helm_version | length > 0
+      - helm_sha256 | length == 64
       - kubeseal_version | length > 0
-      - awscli_version | length > 0
-    fail_msg: "Set all pinned versions in group_vars/hetzner_host.yml"
+      - kubeseal_sha256 | length == 64
+    fail_msg: "Set all pinned versions and SHA-256 checksums in group_vars/hetzner_host.yml"
 
 # ---------- Base packages and virtualization ----------
 - name: Install base and virtualization packages
@@ -152,11 +155,20 @@
     filename: hashicorp
     state: present
 
-- name: Install Terraform
+# Pinned to an exact version and held, so "apt upgrade" never moves it:
+# only a deliberate change to terraform_version (run through this playbook)
+# does. allow_change_held_packages lets Ansible itself change a held package.
+- name: Install Terraform (pinned version)
   ansible.builtin.apt:
-    name: terraform
+    name: "terraform={{ terraform_version }}-*"
     state: present
     update_cache: true
+    allow_change_held_packages: true
+
+- name: Hold Terraform at the pinned version
+  ansible.builtin.dpkg_selections:
+    name: terraform
+    selection: hold
 
 # Hetzner can't lock the versioned state bucket, so this wrapper is the state
 # lock: one Terraform command at a time on this host. It lives in
@@ -169,7 +181,7 @@
     group: root
     mode: "0755"
 
-# ---------- kubectl (pinned apt channel) ----------
+# ---------- kubectl (pinned version from the pinned apt channel) ----------
 - name: Add Kubernetes apt key
   ansible.builtin.get_url:
     url: "https://pkgs.k8s.io/core:/stable:/{{ kubectl_apt_channel }}/deb/Release.key"
@@ -187,74 +199,93 @@
     filename: kubernetes
     state: present
 
-- name: Install kubectl
+- name: Install kubectl (pinned version)
   ansible.builtin.apt:
-    name: kubectl
+    name: "kubectl={{ kubectl_version }}-*"
     state: present
     update_cache: true
+    allow_change_held_packages: true
 
-# ---------- Helm (pinned binary) ----------
+- name: Hold kubectl at the pinned version
+  ansible.builtin.dpkg_selections:
+    name: kubectl
+    selection: hold
+
+# ---------- Helm (pinned binary, SHA-256 verified) ----------
+# get_url refuses the download if its SHA-256 differs from the hash pinned in
+# group_vars, so a corrupted or tampered file is never unpacked or installed.
 - name: Check installed Helm version
   ansible.builtin.command: /usr/local/bin/helm version --template '{{ "{{.Version}}" }}'
   register: hetzner_host_helm_installed
   changed_when: false
   failed_when: false
 
-- name: Download Helm
-  ansible.builtin.unarchive:
-    src: "https://get.helm.sh/helm-{{ helm_version }}-linux-amd64.tar.gz"
-    dest: /tmp
-    remote_src: true
+- name: Install Helm when the pinned version is missing
   when: hetzner_host_helm_installed.stdout | default('') != helm_version
+  block:
+    - name: Download Helm (checksum verified)
+      ansible.builtin.get_url:
+        url: "https://get.helm.sh/helm-{{ helm_version }}-linux-amd64.tar.gz"
+        dest: "/tmp/helm-{{ helm_version }}-linux-amd64.tar.gz"
+        checksum: "sha256:{{ helm_sha256 }}"
+        mode: "0644"
 
-- name: Move Helm binary into place
-  ansible.builtin.copy:
-    src: /tmp/linux-amd64/helm
-    dest: /usr/local/bin/helm
-    mode: "0755"
-    remote_src: true
-  when: hetzner_host_helm_installed.stdout | default('') != helm_version
+    - name: Unpack Helm
+      ansible.builtin.unarchive:
+        src: "/tmp/helm-{{ helm_version }}-linux-amd64.tar.gz"
+        dest: /tmp
+        remote_src: true
 
-# ---------- kubeseal (pinned binary, must match the controller version) ----------
+    - name: Move Helm binary into place
+      ansible.builtin.copy:
+        src: /tmp/linux-amd64/helm
+        dest: /usr/local/bin/helm
+        mode: "0755"
+        remote_src: true
+
+# ---------- kubeseal (pinned binary, SHA-256 verified, must match the controller) ----------
 - name: Check installed kubeseal version
   ansible.builtin.command: /usr/local/bin/kubeseal --version
   register: hetzner_host_kubeseal_installed
   changed_when: false
   failed_when: false
 
-- name: Download kubeseal
-  ansible.builtin.unarchive:
-    src: "https://github.com/bitnami/sealed-secrets/releases/download/v{{ kubeseal_version }}/kubeseal-{{ kubeseal_version }}-linux-amd64.tar.gz"
-    dest: /tmp
-    remote_src: true
+- name: Install kubeseal when the pinned version is missing
   when: kubeseal_version not in (hetzner_host_kubeseal_installed.stdout | default(''))
+  block:
+    - name: Download kubeseal (checksum verified)
+      ansible.builtin.get_url:
+        url: "https://github.com/bitnami/sealed-secrets/releases/download/v{{ kubeseal_version }}/kubeseal-{{ kubeseal_version }}-linux-amd64.tar.gz"
+        dest: "/tmp/kubeseal-{{ kubeseal_version }}-linux-amd64.tar.gz"
+        checksum: "sha256:{{ kubeseal_sha256 }}"
+        mode: "0644"
 
-- name: Move kubeseal binary into place
-  ansible.builtin.copy:
-    src: /tmp/kubeseal
-    dest: /usr/local/bin/kubeseal
-    mode: "0755"
-    remote_src: true
-  when: kubeseal_version not in (hetzner_host_kubeseal_installed.stdout | default(''))
+    - name: Unpack kubeseal
+      ansible.builtin.unarchive:
+        src: "/tmp/kubeseal-{{ kubeseal_version }}-linux-amd64.tar.gz"
+        dest: /tmp
+        remote_src: true
 
-# ---------- AWS CLI v2 (pinned; not available via apt on Ubuntu 24.04) ----------
-- name: Check installed AWS CLI version
-  ansible.builtin.command: /usr/local/bin/aws --version
-  register: hetzner_host_awscli_installed
-  changed_when: false
-  failed_when: false
+    - name: Move kubeseal binary into place
+      ansible.builtin.copy:
+        src: /tmp/kubeseal
+        dest: /usr/local/bin/kubeseal
+        mode: "0755"
+        remote_src: true
 
-- name: Download AWS CLI v2
-  ansible.builtin.unarchive:
-    src: "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-{{ awscli_version }}.zip"
-    dest: /tmp
-    remote_src: true
-  when: ("aws-cli/" ~ awscli_version) not in (hetzner_host_awscli_installed.stdout | default(''))
-
-- name: Install or update AWS CLI v2
-  ansible.builtin.command: /tmp/aws/install --update
-  when: ("aws-cli/" ~ awscli_version) not in (hetzner_host_awscli_installed.stdout | default(''))
-  changed_when: true
+# ---------- AWS CLI: removed ----------
+# Terraform's S3 backend talks to S3 itself (it only needs ~/.aws/credentials,
+# which stays). Backups are listed in-cluster with the backup credentials
+# (k8s-platform: apps/tuition-app/base/backup/list-backups-job.yaml), and
+# buckets are managed from the dev VM. Not installed = nothing to patch.
+- name: Remove the AWS CLI from the host
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /usr/local/bin/aws
+    - /usr/local/bin/aws_completer
+    - /usr/local/aws-cli
 
 # ---------- Firewall and port forwarding (static, deterministic) ----------
 # Hetzner dedicated servers carry the public IPv4 directly on the main
