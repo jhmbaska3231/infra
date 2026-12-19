@@ -1,17 +1,50 @@
 ---
-- name: Download RKE2 install script
-  ansible.builtin.get_url:
-    url: https://get.rke2.io
-    dest: /tmp/rke2-install.sh
-    mode: "0700"
+# ---------- Which RKE2 version is here, and what has to happen ----------
+- name: Check installed RKE2 version
+  ansible.builtin.command: /usr/local/bin/rke2 --version
+  register: rke2_server_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false   # read only, so it also runs during --check
 
-- name: Install RKE2 server
+- name: Decide between first install, upgrade, or nothing to do
+  ansible.builtin.set_fact:
+    rke2_server_fresh_install: "{{ rke2_server_installed.rc != 0 }}"
+    rke2_server_upgrade: "{{ rke2_server_installed.rc == 0 and rke2_version not in rke2_server_installed.stdout }}"
+
+# Kubernetes supports upgrading one minor version at a time, never downgrading.
+- name: Refuse downgrades and skipped minor versions
+  ansible.builtin.assert:
+    that:
+      - rke2_server_target_ver is version(rke2_server_current_ver, '>')
+      - (rke2_server_target_minor | int) - (rke2_server_current_minor | int) <= 1
+    fail_msg: >-
+      Unsafe RKE2 change: {{ rke2_server_current_ver }} -> {{ rke2_server_target_ver }}.
+      Upgrade one minor version at a time, and never downgrade.
+  vars:
+    rke2_server_current_ver: "{{ rke2_server_installed.stdout | regex_search('v[0-9][^ ]+') | regex_replace('^v', '') }}"
+    rke2_server_target_ver: "{{ rke2_version | regex_replace('^v', '') }}"
+    rke2_server_current_minor: "{{ rke2_server_current_ver.split('.')[1] }}"
+    rke2_server_target_minor: "{{ rke2_server_target_ver.split('.')[1] }}"
+  when: rke2_server_upgrade
+
+# ---------- Installer: the release's own script, SHA-256 verified ----------
+- name: Download the RKE2 install script for the pinned release (checksum verified)
+  ansible.builtin.get_url:
+    url: "{{ rke2_install_script_url }}"
+    dest: /tmp/rke2-install.sh
+    checksum: "sha256:{{ rke2_install_script_sha256 }}"
+    mode: "0700"
+    force: true   # always fetch the script for this rke2_version
+  when: rke2_server_fresh_install or rke2_server_upgrade
+
+- name: Install RKE2 server (first install)
   ansible.builtin.command: /tmp/rke2-install.sh
   environment:
     INSTALL_RKE2_VERSION: "{{ rke2_version }}"
     INSTALL_RKE2_TYPE: server
-  args:
-    creates: /usr/local/bin/rke2
+  when: rke2_server_fresh_install
+  changed_when: true
 
 - name: Create RKE2 config directory
   ansible.builtin.file:
@@ -25,6 +58,51 @@
     dest: /etc/rancher/rke2/config.yaml
     mode: "0600"
   notify: Restart rke2-server
+
+# ---------- Upgrade: snapshot, drain, install, restart, wait, uncordon ----------
+- name: Upgrade the RKE2 server safely
+  when: rke2_server_upgrade
+  block:
+    - name: Take an etcd snapshot first (the rollback point if the upgrade fails)
+      ansible.builtin.command: /usr/local/bin/rke2 etcd-snapshot save --name pre-upgrade
+      changed_when: true
+
+    - name: Drain the server node (move its pods elsewhere)
+      ansible.builtin.command: >-
+        {{ rke2_kubectl }} drain {{ inventory_hostname }}
+        --ignore-daemonsets --delete-emptydir-data --timeout=10m
+      changed_when: true
+
+    - name: Install the new RKE2 version
+      ansible.builtin.command: /tmp/rke2-install.sh
+      environment:
+        INSTALL_RKE2_VERSION: "{{ rke2_version }}"
+        INSTALL_RKE2_TYPE: server
+      changed_when: true
+
+    - name: Restart rke2-server on the new version
+      ansible.builtin.systemd:
+        name: rke2-server
+        state: restarted
+
+    - name: Wait for the Kubernetes API to answer again
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: 6443
+        timeout: 300
+
+    - name: Wait until this node is Ready on the new version
+      ansible.builtin.command: >-
+        {{ rke2_kubectl }} wait --for=condition=Ready node/{{ inventory_hostname }} --timeout=60s
+      register: rke2_server_ready
+      retries: 10
+      delay: 15
+      until: rke2_server_ready.rc == 0
+      changed_when: false
+
+    - name: Uncordon the server node (accept pods again)
+      ansible.builtin.command: "{{ rke2_kubectl }} uncordon {{ inventory_hostname }}"
+      changed_when: true
 
 - name: Enable and start rke2-server
   ansible.builtin.systemd:

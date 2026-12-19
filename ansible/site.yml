@@ -8,6 +8,7 @@
 - name: Install RKE2 agents (workers)
   hosts: rke2_agents
   become: true
+  serial: 1   # one worker at a time: an upgrade drains each node in turn
   roles:
     - rke2_agent
 

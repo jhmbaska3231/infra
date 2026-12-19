@@ -1,17 +1,66 @@
 ---
-- name: Download RKE2 install script
-  ansible.builtin.get_url:
-    url: https://get.rke2.io
-    dest: /tmp/rke2-install.sh
-    mode: "0700"
+# ---------- Which RKE2 version is here, and what has to happen ----------
+- name: Check installed RKE2 version
+  ansible.builtin.command: /usr/local/bin/rke2 --version
+  register: rke2_agent_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false   # read only, so it also runs during --check
 
-- name: Install RKE2 agent
+- name: Decide between first install, upgrade, or nothing to do
+  ansible.builtin.set_fact:
+    rke2_agent_fresh_install: "{{ rke2_agent_installed.rc != 0 }}"
+    rke2_agent_upgrade: "{{ rke2_agent_installed.rc == 0 and rke2_version not in rke2_agent_installed.stdout }}"
+
+# Kubernetes supports upgrading one minor version at a time, never downgrading.
+- name: Refuse downgrades and skipped minor versions
+  ansible.builtin.assert:
+    that:
+      - rke2_agent_target_ver is version(rke2_agent_current_ver, '>')
+      - (rke2_agent_target_minor | int) - (rke2_agent_current_minor | int) <= 1
+    fail_msg: >-
+      Unsafe RKE2 change: {{ rke2_agent_current_ver }} -> {{ rke2_agent_target_ver }}.
+      Upgrade one minor version at a time, and never downgrade.
+  vars:
+    rke2_agent_current_ver: "{{ rke2_agent_installed.stdout | regex_search('v[0-9][^ ]+') | regex_replace('^v', '') }}"
+    rke2_agent_target_ver: "{{ rke2_version | regex_replace('^v', '') }}"
+    rke2_agent_current_minor: "{{ rke2_agent_current_ver.split('.')[1] }}"
+    rke2_agent_target_minor: "{{ rke2_agent_target_ver.split('.')[1] }}"
+  when: rke2_agent_upgrade
+
+# Workers must never run a newer version than the control plane.
+- name: Check the server already runs the target version (agents never go first)
+  ansible.builtin.command: /usr/local/bin/rke2 --version
+  delegate_to: "{{ groups['rke2_servers'][0] }}"
+  register: rke2_agent_server_version
+  changed_when: false
+  check_mode: false
+  when: rke2_agent_upgrade
+
+- name: Refuse to upgrade a worker before the server
+  ansible.builtin.assert:
+    that:
+      - rke2_version in rke2_agent_server_version.stdout
+    fail_msg: "Upgrade the server to {{ rke2_version }} first (run site.yml without --limit)."
+  when: rke2_agent_upgrade
+
+# ---------- Installer: the release's own script, SHA-256 verified ----------
+- name: Download the RKE2 install script for the pinned release (checksum verified)
+  ansible.builtin.get_url:
+    url: "{{ rke2_install_script_url }}"
+    dest: /tmp/rke2-install.sh
+    checksum: "sha256:{{ rke2_install_script_sha256 }}"
+    mode: "0700"
+    force: true   # always fetch the script for this rke2_version
+  when: rke2_agent_fresh_install or rke2_agent_upgrade
+
+- name: Install RKE2 agent (first install)
   ansible.builtin.command: /tmp/rke2-install.sh
   environment:
     INSTALL_RKE2_VERSION: "{{ rke2_version }}"
     INSTALL_RKE2_TYPE: agent
-  args:
-    creates: /usr/local/bin/rke2
+  when: rke2_agent_fresh_install
+  changed_when: true
 
 - name: Create RKE2 config directory
   ansible.builtin.file:
@@ -25,6 +74,45 @@
     dest: /etc/rancher/rke2/config.yaml
     mode: "0600"
   notify: Restart rke2-agent
+
+# ---------- Upgrade: drain, install, restart, wait, uncordon ----------
+# kubectl runs on the server node, which holds the admin kubeconfig.
+- name: Upgrade this RKE2 worker safely
+  when: rke2_agent_upgrade
+  block:
+    - name: Drain the worker (move its pods to the other nodes)
+      ansible.builtin.command: >-
+        {{ rke2_kubectl }} drain {{ inventory_hostname }}
+        --ignore-daemonsets --delete-emptydir-data --timeout=10m
+      delegate_to: "{{ groups['rke2_servers'][0] }}"
+      changed_when: true
+
+    - name: Install the new RKE2 version
+      ansible.builtin.command: /tmp/rke2-install.sh
+      environment:
+        INSTALL_RKE2_VERSION: "{{ rke2_version }}"
+        INSTALL_RKE2_TYPE: agent
+      changed_when: true
+
+    - name: Restart rke2-agent on the new version
+      ansible.builtin.systemd:
+        name: rke2-agent
+        state: restarted
+
+    - name: Wait until this worker is Ready on the new version
+      ansible.builtin.command: >-
+        {{ rke2_kubectl }} wait --for=condition=Ready node/{{ inventory_hostname }} --timeout=60s
+      delegate_to: "{{ groups['rke2_servers'][0] }}"
+      register: rke2_agent_ready
+      retries: 10
+      delay: 15
+      until: rke2_agent_ready.rc == 0
+      changed_when: false
+
+    - name: Uncordon the worker (accept pods again)
+      ansible.builtin.command: "{{ rke2_kubectl }} uncordon {{ inventory_hostname }}"
+      delegate_to: "{{ groups['rke2_servers'][0] }}"
+      changed_when: true
 
 - name: Enable and start rke2-agent
   ansible.builtin.systemd:
