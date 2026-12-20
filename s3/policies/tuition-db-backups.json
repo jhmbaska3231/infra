@@ -1,0 +1,17 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyAllExceptAdminAndOwnerKey",
+      "Effect": "Deny",
+      "NotPrincipal": {
+        "AWS": [
+          "arn:aws:iam:::user/p17165404:JU4MHMGGJNTUMWRZ95ZR",
+          "arn:aws:iam:::user/p17165404:OCRWW5LIRW110A4QR2LM"
+        ]
+      },
+      "Action": "s3:*",
+      "Resource": ["arn:aws:s3:::tuition-db-backups", "arn:aws:s3:::tuition-db-backups/*"]
+    }
+  ]
+}
