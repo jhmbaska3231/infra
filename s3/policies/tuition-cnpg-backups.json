@@ -1,0 +1,17 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyAllExceptAdminAndOwnerKey",
+      "Effect": "Deny",
+      "NotPrincipal": {
+        "AWS": [
+          "arn:aws:iam:::user/p17165404:JU4MHMGGJNTUMWRZ95ZR",
+          "arn:aws:iam:::user/p17165404:NECYL25FY1OMPN7L23TG"
+        ]
+      },
+      "Action": "s3:*",
+      "Resource": ["arn:aws:s3:::tuition-cnpg-backups", "arn:aws:s3:::tuition-cnpg-backups/*"]
+    }
+  ]
+}
