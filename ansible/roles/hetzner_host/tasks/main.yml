@@ -10,6 +10,11 @@
       - helm_sha256 | length == 64
       - kubeseal_version | length > 0
       - kubeseal_sha256 | length == 64
+      - argocd_cli_version | length > 0
+      - argocd_cli_sha256 | length == 64
+      - vm_base_image_url | length > 0
+      - vm_base_image_sha256 | length == 64
+      - vm_base_image_cache | length > 0
     fail_msg: "Set all pinned versions and SHA-256 checksums in group_vars/hetzner_host.yml"
 
 # ---------- Base packages and virtualization ----------
@@ -73,6 +78,28 @@
   when: hetzner_host_default_pool.rc != 0
   changed_when: true
 
+# ---------- VM base image (pinned build, SHA-256 verified) ----------
+# Terraform reads this local copy (base_image_source), so a rebuild never
+# depends on Ubuntu still publishing the build. get_url skips the download
+# when the file is already there with the right checksum.
+- name: Ensure the VM base image directory exists
+  ansible.builtin.file:
+    path: "{{ vm_base_image_cache | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download the pinned VM base image (checksum verified)
+  ansible.builtin.get_url:
+    url: "{{ vm_base_image_url }}"
+    dest: "{{ vm_base_image_cache }}"
+    checksum: "sha256:{{ vm_base_image_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"   # read by Terraform, which runs as the admin user
+    timeout: 300
+
 # ---------- Remove libvirt's unused "default" network ----------
 # Ubuntu's libvirt package creates and autostarts a NAT network called
 # "default" (virbr0, 192.168.122.0/24). Not needed here, and in NAT mode
@@ -119,7 +146,7 @@
     dest: /etc/apparmor.d/local/abstractions/libvirt-qemu
     content: |
       # Managed by Ansible (hetzner_host role) - do not edit by hand.
-      {{ vm_image_dir }}/{{ vm_base_image_name }} rk,
+      {{ vm_image_dir }}/{{ vm_base_image_pattern }} rk,
       {{ vm_image_dir }}/{{ vm_name_prefix }}*.qcow2 rwk,
       {{ vm_image_dir }}/{{ vm_name_prefix }}*-cloudinit.iso rk,
     owner: root
@@ -276,6 +303,25 @@
         dest: /usr/local/bin/kubeseal
         mode: "0755"
         remote_src: true
+
+# ---------- argocd CLI (pinned binary, SHA-256 verified, matches the server) ----------
+- name: Check installed argocd CLI version
+  ansible.builtin.command: /usr/local/bin/argocd version --client --short
+  register: hetzner_host_argocd_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false   # read-only, so it also runs during --check
+
+- name: Install the argocd CLI when the pinned version is missing
+  ansible.builtin.get_url:
+    url: "https://github.com/argoproj/argo-cd/releases/download/{{ argocd_cli_version }}/argocd-linux-amd64"
+    dest: /usr/local/bin/argocd
+    checksum: "sha256:{{ argocd_cli_sha256 }}"
+    force: true
+    owner: root
+    group: root
+    mode: "0755"
+  when: argocd_cli_version not in (hetzner_host_argocd_installed.stdout | default(''))
 
 # ---------- AWS CLI: removed ----------
 # Terraform's S3 backend talks to S3 itself (it only needs ~/.aws/credentials,

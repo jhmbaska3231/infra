@@ -20,7 +20,7 @@ hetzner server (ubuntu, public ip)               <- ansible: host.yml (this repo
 
 | path | what it does |
 |---|---|
-| `ansible/host.yml` and `ansible/roles/hetzner_host/` | prepares the server: libvirt, ssh hardening, the firewall and port forwarding (public 80/443 to the cluster's ingress ip), and pinned admin tools (terraform, kubectl, helm, kubeseal) |
+| `ansible/host.yml` and `ansible/roles/hetzner_host/` | prepares the server: libvirt, ssh hardening, the firewall and port forwarding (public 80/443 to the cluster's ingress ip), the pinned vm base image, and pinned admin tools (terraform, kubectl, helm, kubeseal, argocd) |
 | `terraform/` | creates the vm network, the disks and the four vms with libvirt, and writes the ansible inventory (`ansible/inventory/hosts.yml`, not committed) |
 | `ansible/site.yml`, `roles/rke2_server/`, `roles/rke2_agent/` | installs rke2 at a pinned version, and upgrades it safely later (server first, then one worker at a time) |
 | `ansible/group_vars/` | every pinned version and checksum, in one place |
@@ -31,7 +31,7 @@ hetzner server (ubuntu, public ip)               <- ansible: host.yml (this repo
 
 | name | vcpu | ram | disk | role |
 |---|---|---|---|---|
-| hetzner server | host | host | host | runs the vms, the firewall, terraform, kubectl, helm. the only machine with ssh to the vms |
+| hetzner server | host | host | host | runs the vms, the firewall, terraform, kubectl, helm, argocd. the only machine with ssh to the vms |
 | k8s-master | 2 | 6 gb | 40 gb | rke2 server (control plane and etcd) |
 | k8s-worker-1 to 3 | 2 each | 12 gb each | 80 gb each | rke2 agents: all workloads, longhorn storage |
 
@@ -56,13 +56,14 @@ cd ~/infra/ansible && ansible-playbook site.yml
 
 | tool | version | set in |
 |---|---|---|
-| rke2 | v1.37.3+rke2r1 | `ansible/group_vars/all.yml` (with the installer's sha-256) |
+| rke2 | v1.37.4+rke2r1 | `ansible/group_vars/all.yml` (with the installer's sha256) |
 | terraform | 1.17.3 (apt, held) | `ansible/group_vars/hetzner_host.yml` |
 | kubectl | 1.37.4 (apt, held) | same |
-| helm | v4.3.3 (sha-256 checked) | same |
-| kubeseal | 0.41.2 (sha-256 checked, matches the sealed-secrets chart) | same |
+| helm | v4.3.3 (sha256 checked) | same |
+| kubeseal | 0.41.2 (sha256 checked, matches the sealed-secrets chart) | same |
+| argocd cli | v3.6.7 (sha256 checked, matches the argo cd server) | same |
 | terraform libvirt provider | ~> 0.8.3 | `terraform/versions.tf` |
-| vm image | ubuntu 24.04 cloud image | `terraform/variables.tf` |
+| vm image | ubuntu 26.04 cloud image, build release-20261212 (sha256 checked, downloaded once by `host.yml`) | `ansible/group_vars/hetzner_host.yml` and `terraform/variables.tf` |
 
 to upgrade anything, change the version (and its checksum) in one commit, then run the matching playbook
 

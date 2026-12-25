@@ -1,6 +1,8 @@
-# Base image: downloaded once, shared read-only by all nodes
+# Base image: copied once from the pinned local file, shared read-only by all
+# nodes. The name must match vm_base_image_pattern in
+# ansible/group_vars/hetzner_host.yml (the AppArmor rule).
 resource "libvirt_volume" "base" {
-  name   = "ubuntu-24.04-cloudimg.qcow2"
+  name   = "ubuntu-26.04-cloudimg.qcow2"
   pool   = var.storage_pool
   source = var.base_image_source
   format = "qcow2"

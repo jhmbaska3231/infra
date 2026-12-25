@@ -15,10 +15,26 @@ ingress_ip: "192.168.100.221"
 
 # Where libvirt keeps VM disks, and the names Terraform gives them
 # (terraform/volumes.tf, cloud-init.tf, terraform.tfvars). Used by the
-# AppArmor rules that let each VM open its disks.
+# AppArmor rules that let each VM open its disks. The base image pattern
+# matches every ubuntu-<release>-cloudimg.qcow2 that terraform/volumes.tf
+# creates, so moving to a new Ubuntu release needs no AppArmor change, and
+# running VMs keep access to the old base image until they are replaced.
 vm_image_dir: "/var/lib/libvirt/images"
-vm_base_image_name: "ubuntu-24.04-cloudimg.qcow2"
+vm_base_image_pattern: "ubuntu-*-cloudimg.qcow2"
 vm_name_prefix: "k8s-"
+
+# The VMs' base image: one dated Ubuntu cloud image build, never "current", so
+# every rebuild starts from the same tested image. host.yml downloads it once
+# into vm_base_image_cache and checks its SHA-256; Terraform then copies it
+# from there (base_image_source in terraform/variables.tf names the same
+# file). The file stays usable after Ubuntu removes old builds. The checksum
+# comes from the build's SHA256SUMS, whose signature is checked with:
+#   gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg SHA256SUMS.gpg SHA256SUMS
+# To move to a newer build, change all three values here and the path in
+# terraform/variables.tf together.
+vm_base_image_url: "https://cloud-images.ubuntu.com/releases/resolute/release-20261212/ubuntu-26.04-server-cloudimg-amd64.img"
+vm_base_image_sha256: "3deac6366b7ab3a2f0c60e96292362ec707ea245c8a5d3cbdff02f5afaa6f1c0"
+vm_base_image_cache: "/var/lib/vm-images/ubuntu-26.04-server-cloudimg-amd64-20261212.img"
 
 # VM subnet, must match Terraform's network_cidr
 vm_network_cidr: "192.168.100.0/24"
@@ -38,5 +54,10 @@ helm_version: "v4.3.3"
 helm_sha256: "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656"
 kubeseal_version: "0.41.2"   # must match the sealed-secrets chart's appVersion
 kubeseal_sha256: "666b5db6788ad1dedb56e2d97064e1cc3779aa77bbd6f4b56b62beeb1941ed79"
+# Must match the Argo CD version that k8s-platform installs (argocd/values.yaml).
+#   curl -fsSL https://github.com/argoproj/argo-cd/releases/download/<version>/cli_checksums.txt \
+#     | grep ' argocd-linux-amd64$'
+argocd_cli_version: "v3.6.7"
+argocd_cli_sha256: "ba0626c66c1edb9f2e0b19ed3bae641c9994c915abb586e3ff226a58bd19034b"
 
 admin_user: "k8sadmin"

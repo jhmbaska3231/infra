@@ -17,9 +17,9 @@ variable "storage_pool" {
 }
 
 variable "base_image_source" {
-  description = "URL or local path of the Ubuntu cloud image (qcow2)"
+  description = "Local path of the pinned Ubuntu cloud image (qcow2), downloaded and checksum-verified by host.yml (vm_base_image_cache in ansible/group_vars/hetzner_host.yml)"
   type        = string
-  default     = "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
+  default     = "/var/lib/vm-images/ubuntu-26.04-server-cloudimg-amd64-20261212.img"
 }
 
 variable "vm_user" {
