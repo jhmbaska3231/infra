@@ -52,10 +52,15 @@
       until: nodes_ready.rc == 0
       changed_when: false
 
-    - name: Apply worker role label
+    # worker: workloads are scheduled here (nodeSelectors in k8s-platform).
+    # create-default-disk: Longhorn only creates a disk, and so only stores
+    # volume data, on nodes with this label (createDefaultDiskLabeledNodes in
+    # k8s-platform's Longhorn values). Labeled here, before Longhorn exists.
+    - name: Apply worker role and Longhorn disk labels
       ansible.builtin.command: >
         /var/lib/rancher/rke2/bin/kubectl
         --kubeconfig /etc/rancher/rke2/rke2.yaml
-        label node {{ item }} node-role.kubernetes.io/worker=worker --overwrite
+        label node {{ item }} node-role.kubernetes.io/worker=worker
+        node.longhorn.io/create-default-disk=true --overwrite
       loop: "{{ groups['rke2_agents'] }}"
       changed_when: false
