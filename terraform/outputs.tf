@@ -4,7 +4,8 @@ output "node_ips" {
 }
 
 output "master_ip" {
-  value = var.nodes["k8s-master"].ip
+  description = "IP of k8s-master (null when the node map has no k8s-master, as in a test run)"
+  value       = try(var.nodes["k8s-master"].ip, null)
 }
 
 resource "local_file" "ansible_inventory" {

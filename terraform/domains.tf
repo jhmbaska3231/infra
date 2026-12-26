@@ -1,36 +1,107 @@
+# The VMs ("domain" is libvirt's word for a VM). Disks are attached by file
+# path, so libvirt's AppArmor helper can list them in each VM's own profile:
+# its disk read-write, the base image (backing file) and its cloud-init ISO
+# read-only, and nothing belonging to the other VMs.
 resource "libvirt_domain" "node" {
   for_each = var.nodes
 
-  name      = each.key
-  memory    = each.value.ram_mb
-  vcpu      = each.value.vcpus
-  autostart = true
+  name        = each.key
+  type        = "kvm"
+  memory      = each.value.ram_mb
+  memory_unit = "MiB"
+  vcpu        = each.value.vcpus
+  autostart   = true
+  running     = true
 
-  cloudinit = libvirt_cloudinit_disk.node[each.key].id
-
-  cpu {
+  # Exposes the host CPU's full feature set (no live migration to other CPUs).
+  cpu = {
     mode = "host-passthrough"
   }
 
-  network_interface {
-    network_id     = libvirt_network.k8s.id
-    hostname       = each.key
-    addresses      = [each.value.ip]
-    wait_for_lease = true
+  os = {
+    type         = "hvm"
+    type_arch    = "x86_64"
+    type_machine = "q35"
+    boot_devices = [
+      { dev = "hd" }
+    ]
   }
 
-  disk {
-    volume_id = libvirt_volume.node[each.key].id
+  # terraform destroy shuts the guest down cleanly before deleting it.
+  destroy = {
+    graceful = true
+    timeout  = 120
   }
 
-  console {
-    type        = "pty"
-    target_port = "0"
-    target_type = "serial"
-  }
+  devices = {
+    disks = [
+      {
+        device = "disk"
+        driver = {
+          name = "qemu"
+          type = "qcow2"
+        }
+        source = {
+          file = {
+            file = libvirt_volume.node[each.key].path
+          }
+        }
+        target = {
+          dev = "vda"
+          bus = "virtio"
+        }
+      },
+      {
+        # q35 has no IDE controller, so the cdrom goes on SATA.
+        device    = "cdrom"
+        read_only = true
+        driver = {
+          name = "qemu"
+          type = "raw"
+        }
+        source = {
+          file = {
+            file = libvirt_volume.cloudinit[each.key].path
+          }
+        }
+        target = {
+          dev = "sda"
+          bus = "sata"
+        }
+      }
+    ]
 
-  graphics {
-    type        = "vnc"
-    listen_type = "address"
+    interfaces = [
+      {
+        mac = {
+          address = local.node_mac[each.key]
+        }
+        model = {
+          type = "virtio"
+        }
+        source = {
+          network = {
+            network = libvirt_network.k8s.name
+          }
+        }
+      }
+    ]
+
+    # Lets the qemu-guest-agent inside the VM (installed by cloud-init) talk to
+    # libvirt: clean shutdowns, "virsh domifaddr --source agent".
+    channels = [
+      {
+        source = {
+          unix = {
+            mode = "bind"
+          }
+        }
+        target = {
+          virt_io = {
+            name = "org.qemu.guest_agent.0"
+          }
+        }
+      }
+    ]
   }
 }

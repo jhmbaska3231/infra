@@ -27,7 +27,7 @@ terraform {
   required_providers {
     libvirt = {
       source  = "dmacvicar/libvirt"
-      version = "~> 0.8.3" # legacy API; v0.9+ is a full rewrite with a different schema
+      version = "~> 0.9.9" # 0.9 is a full rewrite that mirrors libvirt's XML; the 0.8 schema is gone
     }
     local = {
       source  = "hashicorp/local"

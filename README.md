@@ -62,7 +62,7 @@ cd ~/infra/ansible && ansible-playbook site.yml
 | helm | v4.3.3 (sha256 checked) | same |
 | kubeseal | 0.41.2 (sha256 checked, matches the sealed-secrets chart) | same |
 | argocd cli | v3.6.7 (sha256 checked, matches the argo cd server) | same |
-| terraform libvirt provider | ~> 0.8.3 | `terraform/versions.tf` |
+| terraform libvirt provider | ~> 0.9.9 | `terraform/versions.tf` |
 | vm image | ubuntu 26.04 cloud image, build release-20261212 (sha256 checked, downloaded once by `host.yml`) | `ansible/group_vars/hetzner_host.yml` and `terraform/variables.tf` |
 
 to upgrade anything, change the version (and its checksum) in one commit, then run the matching playbook
