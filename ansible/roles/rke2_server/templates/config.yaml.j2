@@ -5,8 +5,8 @@ tls-san:
   - "{{ inventory_hostname }}"
 secrets-encryption: true
 # RKE2 v1.36+ bundles Traefik, and v1.37 removed ingress-nginx. The cluster's
-# ingress controller is installed by k8s-platform/bootstrap.sh instead (pinned
-# chart, values in Git), so turn the bundled one off.
+# ingress controller comes from k8s-platform instead (installed by Argo CD,
+# pinned chart, values in Git), so turn the bundled one off.
 ingress-controller: none
 # Let Prometheus scrape the control plane. RKE2 binds these metrics to
 # 127.0.0.1 by default. They stay on the private VM network: the host
