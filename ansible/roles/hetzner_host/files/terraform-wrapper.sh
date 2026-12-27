@@ -20,4 +20,11 @@ if ! flock --nonblock 9; then
   exit 75
 fi
 
+# The libvirt provider builds cloud-init ISOs in the temporary folder, and /tmp
+# is a tmpfs that a reboot empties. A missing ISO makes the next plan want to
+# rebuild every cloud-init disk, so keep them in a folder that survives reboots.
+export TMPDIR="${HOME}/.cache/terraform-tmp"
+mkdir -p "${TMPDIR}"
+chmod 700 "${TMPDIR}"
+
 exec /usr/bin/terraform "$@"

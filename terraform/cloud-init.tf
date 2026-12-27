@@ -57,4 +57,12 @@ resource "libvirt_volume" "cloudinit" {
       url = libvirt_cloudinit_disk.node[each.key].path
     }
   }
+
+  # Cloud-init only reads this ISO at a VM's first boot, so a change to its
+  # content must never touch a running VM. Without this, a new ISO path (after
+  # /tmp is emptied, or after a user-data edit) replaces the volume and changes
+  # the VM's cdrom. To give an existing VM new cloud-init data, replace the VM.
+  lifecycle {
+    ignore_changes = [create]
+  }
 }
