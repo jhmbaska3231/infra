@@ -30,8 +30,8 @@ COMMIT
 {% for cidr in ssh_allowed_cidrs %}
 -A INPUT -p tcp --dport 22 -s {{ cidr }} -m conntrack --ctstate NEW -j ACCEPT
 {% endfor %}
-# DHCP and DNS from the VMs to libvirt's dnsmasq (bridge side only, never public)
--A INPUT -i {{ vm_bridge }} -p udp --dport 67 -j ACCEPT
+# DNS from the VMs to libvirt's dnsmasq (bridge side only, never public).
+# No DHCP: the VMs get static addresses from cloud-init.
 -A INPUT -i {{ vm_bridge }} -p udp --dport 53 -j ACCEPT
 -A INPUT -i {{ vm_bridge }} -p tcp --dport 53 -j ACCEPT
 

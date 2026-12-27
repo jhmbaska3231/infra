@@ -1,4 +1,4 @@
-# Must match "bridge" in terraform/network.tf
+# Must match network_bridge in terraform/variables.tf
 vm_bridge: "virbr-k8s"
 
 # Who may SSH to the host. Start open, then tighten to own IP(s) as /32
@@ -12,16 +12,6 @@ ssh_allowed_cidrs_v6: []
 # Deterministic MetalLB IP for the Traefik ingress controller — must match
 # metallb.io/loadBalancerIPs in k8s-platform infrastructure/02-traefik/helm-values.yaml.
 ingress_ip: "192.168.100.221"
-
-# Where libvirt keeps VM disks, and the names Terraform gives them
-# (terraform/volumes.tf, cloud-init.tf, terraform.tfvars). Used by the
-# AppArmor rules that let each VM open its disks. The base image pattern
-# matches every ubuntu-<release>-cloudimg.qcow2 that terraform/volumes.tf
-# creates, so moving to a new Ubuntu release needs no AppArmor change, and
-# running VMs keep access to the old base image until they are replaced.
-vm_image_dir: "/var/lib/libvirt/images"
-vm_base_image_pattern: "ubuntu-*-cloudimg.qcow2"
-vm_name_prefix: "k8s-"
 
 # The VMs' base image: one dated Ubuntu cloud image build, never "current", so
 # every rebuild starts from the same tested image. host.yml downloads it once

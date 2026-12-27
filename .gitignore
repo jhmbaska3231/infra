@@ -4,6 +4,9 @@
 *.tfstate.*
 crash.log
 *.tfplan
+# local-only overrides (for example a test run with local state)
+override.tf
+*_override.tf
 
 # Ansible
 *.retry

@@ -1,20 +1,42 @@
-# Base image: copied once from the pinned local file, shared read-only by all
-# nodes. The name must match vm_base_image_pattern in
-# ansible/group_vars/hetzner_host.yml (the AppArmor rule).
+# Base image: uploaded once from the pinned local file (downloaded and
+# checksum-verified by host.yml), shared read-only by all nodes through their
+# backing_store. Capacity comes from the file's size.
 resource "libvirt_volume" "base" {
-  name   = "ubuntu-26.04-cloudimg.qcow2"
-  pool   = var.storage_pool
-  source = var.base_image_source
-  format = "qcow2"
+  name = var.base_volume_name
+  pool = var.storage_pool
+
+  target = {
+    format = {
+      type = "qcow2"
+    }
+  }
+
+  create = {
+    content = {
+      url = var.base_image_source
+    }
+  }
 }
 
-# Per-node disk: copy-on-write overlay on the base image
+# Per-node disk: copy-on-write overlay on the base image (stores only its own
+# changes). The guest grows its root filesystem to the full size on first boot.
 resource "libvirt_volume" "node" {
   for_each = var.nodes
 
-  name           = "${each.key}.qcow2"
-  pool           = var.storage_pool
-  base_volume_id = libvirt_volume.base.id
-  size           = each.value.disk_gb * 1024 * 1024 * 1024
-  format         = "qcow2"
+  name     = "${each.key}.qcow2"
+  pool     = var.storage_pool
+  capacity = each.value.disk_gb * 1024 * 1024 * 1024
+
+  target = {
+    format = {
+      type = "qcow2"
+    }
+  }
+
+  backing_store = {
+    path = libvirt_volume.base.path
+    format = {
+      type = "qcow2"
+    }
+  }
 }
