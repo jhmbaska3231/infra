@@ -18,10 +18,15 @@ resource "libvirt_domain" "node" {
     mode = "host-passthrough"
   }
 
+  # i440fx ("pc"), not q35: on libvirt 12.0 / QEMU 10.2 the PCIe root ports
+  # libvirt adds for q35 are hotplug-capable, the guest reports them as
+  # "Card not present", and the virtio disk and NIC never power on (the boot
+  # waits forever for the root disk). i440fx has no PCIe ports, and it is what
+  # the cluster ran on with provider 0.8.
   os = {
     type         = "hvm"
     type_arch    = "x86_64"
-    type_machine = "q35"
+    type_machine = "pc"
     boot_devices = [
       { dev = "hd" }
     ]
@@ -52,7 +57,6 @@ resource "libvirt_domain" "node" {
         }
       },
       {
-        # q35 has no IDE controller, so the cdrom goes on SATA.
         device    = "cdrom"
         read_only = true
         driver = {
@@ -65,8 +69,8 @@ resource "libvirt_domain" "node" {
           }
         }
         target = {
-          dev = "sda"
-          bus = "sata"
+          dev = "hdc"
+          bus = "ide"
         }
       }
     ]
