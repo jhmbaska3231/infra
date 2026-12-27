@@ -87,6 +87,26 @@ resource "libvirt_domain" "node" {
       }
     ]
 
+    # A serial port is required: Ubuntu cloud images boot with console=ttyS0
+    # as the last console, and without a serial port the boot hangs in the
+    # initramfs (Launchpad bug 1573095). The output goes to a log file on the
+    # server instead of a pty, so every boot can be read afterwards:
+    # sudo tail -f /var/log/libvirt/qemu/<vm>-serial.log
+    serials = [
+      {
+        source = {
+          file = {
+            path   = "/var/log/libvirt/qemu/${each.key}-serial.log"
+            append = "on"
+          }
+        }
+        target = {
+          type = "isa-serial"
+          port = 0
+        }
+      }
+    ]
+
     # Lets the qemu-guest-agent inside the VM (installed by cloud-init) talk to
     # libvirt: clean shutdowns, "virsh domifaddr --source agent".
     channels = [
